@@ -10,7 +10,7 @@ A client discovers tools and reads raw WHOOP data.
 
 ## Driving it with Vitest
 Preconditions: run the doctor.
-- Run `npm test -- test/worker.test.ts test/whoop.test.ts`. Require the SDK connection, exact v2 paths, cursor translation and bounded errors to pass.
+- Run `npm test -- test/worker.test.ts test/whoop.test.ts`. Require the SDK connection, null argument handling, version negotiation, exact v2 paths, cursor translation and bounded errors to pass.
 
 ## Gotchas
 - WHOOP requests use nextToken. Tool arguments and responses use next_token.

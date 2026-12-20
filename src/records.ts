@@ -21,7 +21,7 @@ export const cycleRecord = z.object({
 })
 export const recoveryRecord = z.object({
   cycle_id,
-  sleep_id: z.string().nullish(),
+  sleep_id: z.guid().nullish(),
   score_state,
   score: z
     .object({

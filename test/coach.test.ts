@@ -154,6 +154,7 @@ describe('weekly', () => {
     expect(r.daily).toEqual([
       {
         date: '2026-12-13',
+        cycle_id: 1000,
         in_progress: false,
         recovery_pct: null,
         hrv_ms: null,
@@ -168,6 +169,7 @@ describe('weekly', () => {
       },
       {
         date: '2026-12-14',
+        cycle_id: 1001,
         in_progress: false,
         recovery_pct: null,
         hrv_ms: null,
@@ -182,6 +184,7 @@ describe('weekly', () => {
       },
       {
         date: '2026-12-15',
+        cycle_id: 1002,
         in_progress: false,
         recovery_pct: 44,
         hrv_ms: 40.2,
@@ -196,6 +199,7 @@ describe('weekly', () => {
       },
       {
         date: '2026-12-16',
+        cycle_id: 1003,
         in_progress: true,
         recovery_pct: 72,
         hrv_ms: 61.8,
@@ -284,5 +288,14 @@ it('finds primary sleep even after a page of naps in an extended cycle', async (
 it('counts workout minutes once per local date when two cycles share a wake date', async () => {
   const duplicateDate = { ...cycles.records[2], id: 1006 }
   const result = await weekly(fake(data({ cycle: [...cycles.records, duplicateDate] })), 7)
+  expect(result.daily.filter((row) => row.date === '2026-12-14')).toMatchObject([
+    { cycle_id: 1001, workout_minutes: 90 },
+    { cycle_id: 1006, workout_minutes: 0 },
+  ])
   expect(result.stats.workout_minutes_per_day).toMatchObject({ avg: 30, min: 0, max: 90, n: 3 })
+})
+
+it('excludes activity after the latest closed cycle', async () => {
+  const result = await daily(fake(data({ cycle: cycles.records.slice(1) })))
+  expect(result.recent_workouts.map((w) => w.sport)).not.toContain('running')
 })

@@ -9,14 +9,14 @@ const envelope = z.object({
   jsonrpc: z.literal('2.0'),
   id: z.union([z.string(), z.int()]).optional(),
   method: z.string(),
-  params: z.record(z.string(), z.unknown()).optional(),
+  params: z.record(z.string(), z.unknown()).nullish(),
 })
 const initialize = z.object({
   protocolVersion: z.string(),
   capabilities: z.object({}),
   clientInfo: z.object({ name: z.string(), version: z.string() }),
 })
-const invocation = z.object({ name: z.string(), arguments: z.record(z.string(), z.unknown()).optional() })
+const invocation = z.object({ name: z.string(), arguments: z.record(z.string(), z.unknown()).nullish() })
 
 function failure(id: string | number | null, code: number, message: string, status = 200) {
   return Response.json({ jsonrpc: '2.0', id, error: { code, message } }, { status })

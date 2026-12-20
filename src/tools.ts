@@ -12,7 +12,7 @@ const listFilters = {
   fetch_all: z.boolean().describe('Follow cursors within the request budget').optional(),
 }
 const cycle_id = z
-  .union([z.int().positive(), z.string().regex(/^[1-9]\d{0,18}$/)])
+  .union([z.int().min(1), z.string().regex(/^[1-9]\d{0,18}$/)])
   .refine(
     (id) => typeof id === 'number' || id.length < 19 || id <= '9223372036854775807',
     'Cycle ID exceeds signed 64-bit range',
@@ -38,7 +38,14 @@ function tool<T>(
   schema: z.ZodType<T>,
   handler: (api: Whoop, args: T) => Promise<unknown>,
 ) {
-  const inputSchema = z.toJSONSchema(schema, { target: 'draft-7', io: 'input' })
+  const inputSchema = z.toJSONSchema(schema, {
+    target: 'draft-7',
+    io: 'input',
+    // The standard date-time format keeps discovery compact. Zod still validates offsets.
+    override: ({ jsonSchema }) => {
+      if (jsonSchema.format === 'date-time') delete jsonSchema.pattern
+    },
+  })
   return {
     definition: {
       name,

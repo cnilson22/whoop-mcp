@@ -449,3 +449,43 @@ it('shares refresh among parallel trend requests when WHOOP rejects the same acc
   expect(upstream.filter((r) => r.url.pathname === tokenPath)).toHaveLength(1)
   expect(upstream.filter((r) => r.auth === 'Bearer access-2')).toHaveLength(4)
 })
+
+it('accepts null for empty parameters without bypassing required arguments', async () => {
+  await connect()
+  respond = () => EdgeResponse.json(profile)
+  const base = { jsonrpc: '2.0', id: 10 }
+  const list = await post({ ...base, method: 'tools/list', params: null })
+  expect(await list.json()).toMatchObject({ result: { tools: expect.any(Array) } })
+  const invoke = async (name: string) =>
+    (await post({ ...base, method: 'tools/call', params: { name, arguments: null } })).json()
+  expect(await invoke('get_user_profile')).toMatchObject({ result: { structuredContent: profile } })
+  expect(await invoke('get_cycle_by_id')).toMatchObject({ result: { isError: true } })
+})
+
+it('negotiates future requested versions in initialize and rejects unsupported HTTP headers', async () => {
+  const init = {
+    jsonrpc: '2.0',
+    id: 0,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2099-01-01',
+      clientInfo: { name: 'fixture', version: '1' },
+      capabilities: {},
+    },
+  }
+  expect(await (await post(init)).json()).toMatchObject({ result: { protocolVersion: '2025-11-25' } })
+  expect((await post(init, { 'mcp-protocol-version': '2099-01-01' })).status).toBe(400)
+})
+
+it('recovers the referenced sleep by ID if it is missing from the cycle time window', async () => {
+  await connect()
+  const data = new Map<string, unknown>([
+    ['cycle', cycles],
+    ['cycle/1003/recovery', recovery.records[0]],
+    ['activity/sleep', { records: [] }],
+    ['activity/workout', { records: [] }],
+    [`activity/sleep/${sleepId}`, sleeps.records[0]],
+  ])
+  respond = (path) => EdgeResponse.json(data.get(path.slice('/developer/v2/'.length)))
+  expect((await call('get_daily_readiness')).structuredContent).toMatchObject({ sleep: { asleep_h: 7.5 } })
+})

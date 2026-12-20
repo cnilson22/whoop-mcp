@@ -18,6 +18,15 @@ import type { Whoop } from './whoop'
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
 
+async function getOptional(api: Whoop, path: string) {
+  try {
+    return await api.get(path)
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null
+    throw error
+  }
+}
+
 export async function daily(api: Whoop) {
   const cycle = parseRecord(cycleRecord.optional(), (await api.list('cycle', { limit: 1 })).records[0])
   if (!cycle) {
@@ -31,16 +40,24 @@ export async function daily(api: Whoop) {
       recent_workouts: [],
     }
   }
+  const end = cycle.end ?? undefined
   const [recoveryData, sleepPage, workoutPage] = await Promise.all([
-    api.get(`cycle/${cycle.id}/recovery`).catch((error: unknown) => {
-      if (error instanceof ApiError && error.status === 404) return null
-      throw error
+    getOptional(api, `cycle/${cycle.id}/recovery`),
+    api.list('activity/sleep', { start: cycle.start, end, fetch_all: true }),
+    api.list('activity/workout', {
+      start: new Date(Date.parse(cycle.start) - DAY).toISOString(),
+      end,
+      limit: 25,
     }),
-    api.list('activity/sleep', { start: cycle.start, fetch_all: true }),
-    api.list('activity/workout', { start: new Date(Date.parse(cycle.start) - DAY).toISOString(), limit: 25 }),
   ])
   const recovery = parseRecord(recoveryRecord.nullable(), recoveryData)
-  const { sleep, nap_h } = sleepOf(cycle, recovery, parseRecord(sleepRecord.array(), sleepPage.records))
+  const sleeps = parseRecord(sleepRecord.array(), sleepPage.records)
+  const sleepId = recovery?.sleep_id
+  if (sleepId && !sleeps.some((s) => s.id === sleepId)) {
+    const linked = await getOptional(api, `activity/sleep/${sleepId}`)
+    if (linked) sleeps.push(parseRecord(sleepRecord, linked))
+  }
+  const { sleep, nap_h } = sleepOf(cycle, recovery, sleeps)
   const stages = sleep?.score?.stage_summary
   const need = sleep?.score?.sleep_needed
 
@@ -180,6 +197,7 @@ function trendRow(
   const asleep = sleep ? asleepMs(sleep) : null
   return {
     date,
+    cycle_id: cycle?.id ?? null,
     in_progress: inProgress,
     recovery_pct: recovery?.score?.recovery_score ?? null,
     hrv_ms: recovery?.score?.hrv_rmssd_milli ?? null,
@@ -198,7 +216,9 @@ type TrendRow = ReturnType<typeof trendRow>
 
 function addWorkouts(rows: TrendRow[], workouts: Workout[], start: string, end: string, today: string) {
   // WHOOP may report two wake cycles on one date. Assign training once per date.
-  const byDate = new Map(rows.map((row) => [row.date, row]))
+  // WHOOP returns the newest cycle first.
+  const byDate = new Map<string, TrendRow>()
+  for (const row of rows) if (!byDate.has(row.date)) byDate.set(row.date, row)
   const openDates = new Set(rows.filter((row) => row.in_progress).map((row) => row.date))
   const totals = { count: 0, minutes: 0, kilojoules: 0 }
   for (const workout of workouts) {

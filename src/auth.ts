@@ -72,11 +72,22 @@ export class WhoopAuth {
     const key = `state:${state}`
     if (!(await this.env.WHOOP_KV.get(key))) return invalid()
     await this.store.delete('pending')
-    await this.env.WHOOP_KV.delete(key)
+    await this.cleanup(key)
     const code = query.get('code')
     if (!code || query.has('error') || query.getAll('code').length !== 1) return invalid()
     await this.exchange({ grant_type: 'authorization_code', code, redirect_uri: this.env.WHOOP_REDIRECT_URI })
     return new Response('WHOOP connected. You can close this tab.')
+  }
+
+  // Only called after the authoritative pointer has changed. A stale key cannot
+  // reactivate consumed state or make the previous token pair current again.
+  private async cleanup(key: string) {
+    try {
+      await this.env.WHOOP_KV.delete(key)
+    } catch {
+      // Retry transient failures without exposing KV keys or failing a committed grant.
+      await this.env.WHOOP_KV.delete(key).catch(() => console.warn('WHOOP KV cleanup failed'))
+    }
   }
 
   private async exchange(params: Record<string, string>) {
@@ -108,7 +119,7 @@ export class WhoopAuth {
     const key = `tokens:${nonce()}`
     await this.env.WHOOP_KV.put(key, JSON.stringify(pair))
     await this.store.put('active', key)
-    if (previous) await this.env.WHOOP_KV.delete(previous)
+    if (previous) await this.cleanup(previous)
     return pair
   }
 
