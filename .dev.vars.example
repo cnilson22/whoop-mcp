@@ -1,0 +1,17 @@
+# Copy to .dev.vars for local development with `npm run dev` (never commit .dev.vars).
+# In production, set these as Cloudflare Worker secrets via `npx wrangler secret put <NAME>`.
+
+# Single-user Bearer token required on all MCP requests (`Authorization: Bearer <MCP_AUTH_TOKEN>`).
+# Generate a strong random value, e.g.: openssl rand -base64 32
+MCP_AUTH_TOKEN=replace-with-strong-random-bearer-token
+
+# WHOOP Developer App credentials from https://developer.whoop.com/
+WHOOP_CLIENT_ID=replace-with-whoop-client-id
+WHOOP_CLIENT_SECRET=replace-with-whoop-client-secret
+
+# Optional: override OAuth callback URL (defaults to <worker-origin>/oauth/callback).
+# Must match a Redirect URI registered in the WHOOP Developer Dashboard.
+# WHOOP_REDIRECT_URI=http://localhost:8787/oauth/callback
+
+# Optional: comma-separated browser origins allowed to call /mcp (localhost always is).
+# ALLOWED_ORIGINS=https://app.example.com

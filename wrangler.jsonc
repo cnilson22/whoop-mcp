@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "whoop-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-06-11",
+  "compatibility_flags": ["nodejs_compat", "enable_request_signal"],
+  // Public non-secret configuration (optional overrides)
+  "vars": {
+    // Optional explicit redirect URI override; defaults to "<request-origin>/oauth/callback"
+    // "WHOOP_REDIRECT_URI": "https://whoop-mcp.<your-subdomain>.workers.dev/oauth/callback"
+    // Optional comma-separated browser origins allowed to call /mcp
+    // "ALLOWED_ORIGINS": "https://app.example.com"
+  },
+  // Workers KV namespace for WHOOP OAuth2 state and token persistence.
+  // Create with: npx wrangler kv namespace create WHOOP_KV
+  // Preview namespace (optional): npx wrangler kv namespace create WHOOP_KV --preview
+  "kv_namespaces": [
+    {
+      "binding": "WHOOP_KV",
+      "id": "REPLACE_WITH_KV_NAMESPACE_ID",
+      "preview_id": "REPLACE_WITH_PREVIEW_KV_NAMESPACE_ID"
+    }
+  ]
+}
