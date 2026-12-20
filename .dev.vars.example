@@ -1,0 +1,5 @@
+# Names only. Inject secrets at runtime, never store credentials in this file.
+MCP_AUTH_TOKEN=
+WHOOP_CLIENT_ID=
+WHOOP_CLIENT_SECRET=
+WHOOP_REDIRECT_URI=https://your-worker.example/oauth/callback

@@ -1,0 +1,20 @@
+name = "whoop-mcp"
+main = "src/index.ts"
+compatibility_date = "2026-06-01"
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = false
+
+[[kv_namespaces]]
+binding = "WHOOP_KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+[[durable_objects.bindings]]
+name = "AUTH"
+class_name = "WhoopAuth"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["WhoopAuth"]
