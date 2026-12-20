@@ -174,20 +174,18 @@ export class WhoopClient {
 			: this.#tokens;
 	}
 
-	/** Parallel calls share one refresh, because WHOOP refresh tokens work only once. */
+	/**
+	 * At most one refresh per incoming request, kept even if it fails: refresh tokens work only once,
+	 * and parallel calls can each get their 401 after the first refresh has already settled.
+	 */
 	async #refresh(rejected: TokenSet): Promise<TokenSet> {
-		if (this.#tokens && this.#tokens.access_token !== rejected.access_token) return this.#tokens;
 		if (!this.#refreshing) {
 			this.#refreshing = refreshTokens(this.env, rejected);
 			// Finish saving the rotated token even if the MCP client disconnects.
 			this.ctx.waitUntil(this.#refreshing.catch(() => {}));
 		}
-		try {
-			this.#tokens = await this.#refreshing;
-			return this.#tokens;
-		} finally {
-			this.#refreshing = undefined;
-		}
+		this.#tokens = await this.#refreshing;
+		return this.#tokens;
 	}
 }
 

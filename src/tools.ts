@@ -47,7 +47,7 @@ function collection(whoop: WhoopClient, path: string, input: CollectionInput) {
 	const { fetch_all, limit, next_token } = input;
 	const start = instant("start", input.start);
 	const end = instant("end", input.end);
-	if (start && start >= (end ?? new Date().toISOString())) {
+	if (start && start >= (end ?? new Date(Date.now()).toISOString())) {
 		throw new WhoopError("invalid_input", "start must be before end (end defaults to now).");
 	}
 	return fetch_all

@@ -176,6 +176,24 @@ describe("token refresh", () => {
 		expect(refreshes(calls)).toHaveLength(1);
 	});
 
+	it("does not repeat a failed refresh when parallel 401s arrive late", async () => {
+		await connect(1);
+		const late = (ms: number) => async () => {
+			await scheduler.wait(ms);
+			return new Response(null, { status: 401 });
+		};
+		const calls = mockWhoop({
+			"GET /v2/cycle": late(0),
+			"GET /v2/recovery": late(30),
+			"GET /v2/activity/sleep": late(60),
+			"GET /v2/activity/workout": late(90),
+			[TOKEN_ROUTE]: () => new Response(null, { status: 500 }),
+		});
+		expect((await callTool("get_daily_readiness")).data.error.code).toBe("whoop_error");
+		await scheduler.wait(150);
+		expect(refreshes(calls)).toHaveLength(1);
+	});
+
 	it("uses the winner's tokens after losing a refresh race to another request", async () => {
 		await connect(1);
 		mockWhoop({

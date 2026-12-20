@@ -15,15 +15,17 @@ const durationMs = (activity: { start: string; end?: string | null }) =>
 	activity.end ? Date.parse(activity.end) - Date.parse(activity.start) : 0;
 
 /**
- * Calendar day a cycle belongs to, in the wearer's own timezone. Cycles start at sleep onset, so
- * adding 12 hours puts a 22:30 bedtime and a 00:30 bedtime on the same waking day.
+ * Calendar day a cycle belongs to, in the wearer's own timezone: the day they woke up. Without a
+ * sleep, an evening start (18:00 or later) counts as the next day.
  */
-function cycleDate({ start, timezone_offset }: Cycle): string {
+function cycleDate(cycle: Cycle, sleep: Sleep | undefined): string {
+	const { timezone_offset } = sleep ?? cycle;
+	const wake = sleep?.end ? Date.parse(sleep.end) : Date.parse(cycle.start) + 6 * HOUR_MS;
 	const match = /^([+-])(\d{2}):?(\d{2})$/.exec(timezone_offset);
 	const offset = match
 		? (match[1] === "-" ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3])) * 60_000
 		: 0;
-	return new Date(Date.parse(start) + offset + 12 * HOUR_MS).toISOString().slice(0, 10);
+	return new Date(wake + offset).toISOString().slice(0, 10);
 }
 
 /** The longest sleep of the cycle that is not a nap. */
@@ -112,7 +114,7 @@ export async function dailyReadiness(whoop: WhoopClient) {
 	else if (!cycle.end) notes.push("The cycle is in progress, so day strain can still rise.");
 
 	return {
-		date: cycleDate(cycle),
+		date: cycleDate(cycle, sleep),
 		cycle: { id: cycle.id, start: cycle.start, end: cycle.end ?? null },
 		recovery: recovery?.score ? summarizeRecovery(recovery.score) : null,
 		sleep: sleep?.score ? summarizeSleep(sleep, sleep.score) : null,
@@ -165,11 +167,13 @@ export async function weeklyTrends(whoop: WhoopClient, days: number) {
 		.reverse()
 		.map((cycle) => {
 			const recovery = recoveries.records.find((record) => record.cycle_id === cycle.id)?.score;
-			const sleep = primarySleep(sleeps.records, cycle)?.score;
+			const night = primarySleep(sleeps.records, cycle);
+			const sleep = night?.score;
 			const from = Date.parse(cycle.start);
 			const to = cycle.end ? Date.parse(cycle.end) : Number.POSITIVE_INFINITY;
 			return {
 				cycle,
+				date: cycleDate(cycle, night),
 				recovery,
 				sleep,
 				sleepHours: sleep && asleepMs(sleep) / HOUR_MS,
@@ -229,7 +233,7 @@ export async function weeklyTrends(whoop: WhoopClient, days: number) {
 				"workout_min",
 			],
 			rows: daily.map((day) => [
-				cycleDate(day.cycle),
+				day.date,
 				day.recovery?.recovery_score ?? null,
 				round(day.recovery?.hrv_rmssd_milli),
 				day.recovery?.resting_heart_rate ?? null,

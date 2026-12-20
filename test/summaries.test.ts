@@ -216,10 +216,15 @@ describe("get_weekly_trends", () => {
 				at("2026-12-18T15:30:00.000Z", "+09:00"), // 00:30 on the 19th in Tokyo
 				at("2026-12-18T04:00:00.000Z", "-05:00"), // 23:00 on the 17th in New York
 				at("2026-12-16T23:00:00.000Z", "Z"),
+				at("2026-12-15T21:00:00.000Z", "-08:00"), // strap put on at 13:00, no sleep
+				cycle(5, { start: "2026-12-14T21:00:00.000Z" }), // night shift: asleep 13:00-20:00
 			],
+			sleeps: [sleep(5, { start: "2026-12-14T21:00:00.000Z", end: "2026-12-15T04:00:00.000Z" })],
 		});
 		const { data } = await callTool("get_weekly_trends");
 		expect(data.daily.rows.map((row: unknown[]) => row[0])).toEqual([
+			"2026-12-14",
+			"2026-12-15",
 			"2026-12-17",
 			"2026-12-18",
 			"2026-12-19",
