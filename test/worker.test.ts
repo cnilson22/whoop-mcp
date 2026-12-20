@@ -2,7 +2,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { build } from 'esbuild'
 import { convertV4MiniflareOptions, Response as EdgeResponse, Miniflare } from 'miniflare'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import cycles from './fixtures/cycle.json'
 import recovery from './fixtures/recovery.json'
 import sleeps from './fixtures/sleep.json'
@@ -18,6 +18,7 @@ const bearer = 'Bearer fixture-owner'
 const upstream: { url: URL; auth: string | null; body: string; method: string }[] = []
 let respond = (_path: string, _auth: string | null) => new EdgeResponse(null, { status: 500 })
 let mf: Miniflare
+let script: string
 
 beforeAll(async () => {
   const bundle = await build({
@@ -27,9 +28,15 @@ beforeAll(async () => {
     format: 'esm',
     target: 'es2022',
   })
+  script = required(bundle.outputFiles[0]).text
+})
+
+beforeEach(async () => {
+  upstream.length = 0
+  respond = () => new EdgeResponse(null, { status: 500 })
   mf = new Miniflare(
     convertV4MiniflareOptions({
-      script: required(bundle.outputFiles[0]).text,
+      script,
       modules: true,
       compatibilityDate: '2026-06-01',
       kvNamespaces: ['WHOOP_KV'],
@@ -50,7 +57,7 @@ beforeAll(async () => {
   )
   await mf.ready
 })
-afterAll(async () => {
+afterEach(async () => {
   await mf?.dispose()
 })
 
@@ -411,4 +418,34 @@ it('does not accept a cycle ID beyond WHOOP signed int64', async () => {
   const result = await call('get_cycle_by_id', { cycle_id: '9223372036854775808' })
   expect(result).toMatchObject({ isError: true, structuredContent: { error: { code: 'invalid_arguments' } } })
   expect(upstream).toHaveLength(0)
+})
+
+it('reports missing consent without contacting WHOOP', async () => {
+  expect(await call('get_cycles')).toMatchObject({
+    isError: true,
+    structuredContent: { error: { status: 409, code: 'not_connected' } },
+  })
+  expect(upstream).toHaveLength(0)
+})
+
+it('reports malformed upstream cycle timestamps as a WHOOP response error', async () => {
+  await connect()
+  respond = () => EdgeResponse.json({ records: [{ ...cycles.records[0], start: 'invalid' }] })
+  expect(await call('get_daily_readiness')).toMatchObject({
+    isError: true,
+    structuredContent: { error: { code: 'invalid_response', status: 502 } },
+  })
+})
+
+it('shares refresh among parallel trend requests when WHOOP rejects the same access token', async () => {
+  await connect()
+  upstream.length = 0
+  respond = (path, auth) => {
+    if (path === tokenPath) return pair(2)
+    if (auth === 'Bearer access-1') return new EdgeResponse(null, { status: 401 })
+    return EdgeResponse.json({ records: [], next_token: null })
+  }
+  expect(await call('get_weekly_trends')).toMatchObject({ isError: false, structuredContent: { daily: [] } })
+  expect(upstream.filter((r) => r.url.pathname === tokenPath)).toHaveLength(1)
+  expect(upstream.filter((r) => r.auth === 'Bearer access-2')).toHaveLength(4)
 })

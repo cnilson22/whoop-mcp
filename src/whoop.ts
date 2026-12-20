@@ -6,11 +6,16 @@ const MAX_PAGE_SIZE = 25
 const MAX_REQUESTS = 40
 const TIMEOUT_MS = 15_000
 
+export interface ListQuery {
+  start?: string
+  end?: string
+  limit?: number
+  next_token?: string
+  fetch_all?: boolean
+}
+
 export interface Whoop {
-  list(
-    path: string,
-    query?: { start?: string; end?: string; limit?: number; next_token?: string; fetch_all?: boolean },
-  ): Promise<{ records: unknown[]; next_token: string | null }>
+  list(path: string, query?: ListQuery): Promise<{ records: unknown[]; next_token: string | null }>
   get(path: string): Promise<unknown>
 }
 

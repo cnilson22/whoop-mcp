@@ -4,7 +4,7 @@ import { ApiError } from './error'
 import type { Whoop } from './whoop'
 
 const timestamp = z.iso.datetime({ offset: true }).describe('ISO 8601 date and time with Z or a UTC offset')
-const page = {
+const listFilters = {
   start: timestamp.optional(),
   end: timestamp.optional(),
   limit: z.int().min(1).max(25).describe('Records per page').optional(),
@@ -21,11 +21,11 @@ const cycle_id = z
 function checkRange(q: { start?: string; end?: string }) {
   return !q.start || !q.end || Date.parse(q.start) < Date.parse(q.end)
 }
-const dates = 'start must precede end'
-const list = z.strictObject(page).refine(checkRange, dates)
+const rangeError = 'start must precede end'
+const list = z.strictObject(listFilters).refine(checkRange, rangeError)
 const recovery = z
-  .strictObject({ ...page, cycle_id: cycle_id.optional() })
-  .refine(checkRange, dates)
+  .strictObject({ ...listFilters, cycle_id: cycle_id.optional() })
+  .refine(checkRange, rangeError)
   .refine(
     (q) => q.cycle_id === undefined || Object.keys(q).length === 1,
     'Use cycle_id alone or supply list filters.',

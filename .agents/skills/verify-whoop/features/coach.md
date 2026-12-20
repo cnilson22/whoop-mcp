@@ -10,7 +10,7 @@ Read the daily snapshot or trends across local days.
 
 ## Driving it with Vitest
 Preconditions: run the doctor.
-- Run `npm test -- test/worker.test.ts test/coach.test.ts`. Require both MCP summaries and the dated fixture aggregates to pass, including missing recovery and nap-only sleep.
+- Run `npm test -- test/worker.test.ts test/coach.test.ts`. Require both MCP summaries and the dated fixture aggregates to pass, including missing recovery and nap-only sleep. Invalid upstream timestamps must produce invalid_response.
 
 ## Gotchas
 - Only the coach suite freezes the date. Use it for exact historical values.

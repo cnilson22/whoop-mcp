@@ -21,7 +21,7 @@ Run `npm test -- --reporter=verbose > whoop-proof.log 2>&1`. Check the exit stat
 
 ## Cleanup
 
-Vitest disposes its own runtime in afterAll. Keep whoop-proof.log after exit. Never stop another developer's Worker.
+Vitest disposes its own runtime in afterEach. Keep whoop-proof.log after exit. Never stop another developer's Worker.
 
 ## Helpers
 

@@ -90,9 +90,11 @@ export class WhoopAuth {
         client_secret: this.env.WHOOP_CLIENT_SECRET,
       }),
     })
-    if (response.status === 429) throw rateLimited(response.headers)
-    if (!response.ok)
+    if (!response.ok) {
+      await response.body?.cancel()
+      if (response.status === 429) throw rateLimited(response.headers)
       throw new ApiError('oauth_failed', 'WHOOP authorization failed. Reconnect via /oauth/start.', 502)
+    }
     const data = tokenResponse.parse(await response.json())
     const refresh_token = data.refresh_token ?? params.refresh_token
     if (!refresh_token) throw new ApiError('offline_required', 'Reconnect WHOOP with the offline scope.', 502)
@@ -110,12 +112,12 @@ export class WhoopAuth {
     return pair
   }
 
-  private async token(rejected: string) {
+  private async token(rejectedAccessToken: string) {
     const key = await this.store.get<string>('active')
     if (!key) throw new ApiError('not_connected', 'Connect WHOOP via /oauth/start.', 409)
     let pair = await this.env.WHOOP_KV.get<Pair>(key, 'json')
     if (!pair) throw new ApiError('tokens_unavailable', 'Retry shortly or reconnect WHOOP.', 503)
-    if (pair.expires_at <= Date.now() + 60_000 || rejected === pair.access_token) {
+    if (pair.expires_at <= Date.now() + 60_000 || rejectedAccessToken === pair.access_token) {
       pair = await this.exchange({
         grant_type: 'refresh_token',
         refresh_token: pair.refresh_token,
@@ -129,10 +131,10 @@ export class WhoopAuth {
 // Share the current token across one MCP call, including its parallel list requests.
 export function tokenProvider(env: Env) {
   let current: Promise<string> | undefined
-  async function read(rejected?: string) {
+  async function read(rejectedAccessToken?: string) {
     const res = await env.AUTH.getByName('owner').fetch('https://auth.internal/token', {
       method: 'POST',
-      body: rejected,
+      body: rejectedAccessToken,
     })
     if (!res.ok) {
       const error = await res.json<{ code: string; message: string; details?: Record<string, unknown> }>()
@@ -140,8 +142,13 @@ export function tokenProvider(env: Env) {
     }
     return res.text()
   }
-  return (rejected?: string) => {
-    if (!current || rejected) current = read(rejected)
+  return async (rejectedAccessToken?: string) => {
+    current ??= read()
+    // A late 401 for an older token can reuse a refresh already in progress.
+    const observed = current
+    if (rejectedAccessToken && (await observed) === rejectedAccessToken && current === observed) {
+      current = read(rejectedAccessToken)
+    }
     return current
   }
 }

@@ -1,4 +1,15 @@
 import { ApiError } from './error'
+import {
+  type Cycle,
+  cycleRecord,
+  parseRecord,
+  type Recovery,
+  recoveryRecord,
+  type Sleep,
+  sleepRecord,
+  type Workout,
+  workoutRecord,
+} from './records'
 import type { Whoop } from './whoop'
 
 // Time basis: one row per WHOOP cycle (sleep onset to next sleep onset), dated by the local day the
@@ -7,55 +18,8 @@ import type { Whoop } from './whoop'
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
 
-type Scored<T> = { score_state: string; score?: T | null }
-type Cycle = Scored<{ strain: number }> & {
-  id: number
-  start: string
-  end?: string | null
-  timezone_offset: string
-}
-type Recovery = Scored<{
-  user_calibrating: boolean
-  recovery_score: number
-  resting_heart_rate: number
-  hrv_rmssd_milli: number
-  spo2_percentage?: number | null
-  skin_temp_celsius?: number | null
-}> & { cycle_id: number; sleep_id: string }
-type Sleep = Scored<{
-  stage_summary: {
-    total_in_bed_time_milli: number
-    total_awake_time_milli: number
-    total_light_sleep_time_milli: number
-    total_slow_wave_sleep_time_milli: number
-    total_rem_sleep_time_milli: number
-    disturbance_count: number
-  }
-  sleep_needed: {
-    baseline_milli: number
-    need_from_sleep_debt_milli: number
-    need_from_recent_strain_milli: number
-    need_from_recent_nap_milli: number
-  }
-  respiratory_rate?: number | null
-  sleep_performance_percentage?: number | null
-  sleep_consistency_percentage?: number | null
-  sleep_efficiency_percentage?: number | null
-}> & { id: string; cycle_id: number; start: string; end: string; timezone_offset: string; nap: boolean }
-type Workout = Scored<{
-  strain: number
-  average_heart_rate: number
-  max_heart_rate: number
-  kilojoule: number
-}> & {
-  start: string
-  end: string
-  timezone_offset: string
-  sport_name: string
-}
-
 export async function daily(api: Whoop) {
-  const cycle = (await api.list('cycle', { limit: 1 })).records[0] as Cycle | undefined
+  const cycle = parseRecord(cycleRecord.optional(), (await api.list('cycle', { limit: 1 })).records[0])
   if (!cycle) {
     return {
       date: null,
@@ -67,15 +31,16 @@ export async function daily(api: Whoop) {
       recent_workouts: [],
     }
   }
-  const [recovery, sleepPage, workoutPage] = await Promise.all([
+  const [recoveryData, sleepPage, workoutPage] = await Promise.all([
     api.get(`cycle/${cycle.id}/recovery`).catch((error: unknown) => {
       if (error instanceof ApiError && error.status === 404) return null
       throw error
-    }) as Promise<Recovery | null>,
+    }),
     api.list('activity/sleep', { start: cycle.start, fetch_all: true }),
     api.list('activity/workout', { start: new Date(Date.parse(cycle.start) - DAY).toISOString(), limit: 25 }),
   ])
-  const { sleep, nap_h } = sleepOf(cycle, recovery, sleepPage.records as Sleep[])
+  const recovery = parseRecord(recoveryRecord.nullable(), recoveryData)
+  const { sleep, nap_h } = sleepOf(cycle, recovery, parseRecord(sleepRecord.array(), sleepPage.records))
   const stages = sleep?.score?.stage_summary
   const need = sleep?.score?.sleep_needed
 
@@ -125,7 +90,7 @@ export async function daily(api: Whoop) {
         : null,
     },
     nap_h,
-    recent_workouts: (workoutPage.records as Workout[]).map((w) => ({
+    recent_workouts: parseRecord(workoutRecord.array(), workoutPage.records).map((w) => ({
       start: local(w.start, w.timezone_offset),
       sport: w.sport_name,
       minutes: minutes(w),
@@ -141,12 +106,16 @@ export async function daily(api: Whoop) {
 export async function weekly(api: Whoop, days: number) {
   // One extra day covers the evening before the first local day; rows are trimmed by date below.
   const query = { start: new Date(Date.now() - (days + 1) * DAY).toISOString(), fetch_all: true }
-  const [cycles, recoveries, sleeps, workouts] = (
-    await Promise.all(
-      ['cycle', 'recovery', 'activity/sleep', 'activity/workout'].map((path) => api.list(path, query)),
-    )
-  ).map((page) => page.records) as [Cycle[], Recovery[], Sleep[], Workout[]]
-
+  const [cyclePage, recoveryPage, sleepPage, workoutPage] = await Promise.all([
+    api.list('cycle', query),
+    api.list('recovery', query),
+    api.list('activity/sleep', query),
+    api.list('activity/workout', query),
+  ])
+  const cycles = parseRecord(cycleRecord.array(), cyclePage.records)
+  const recoveries = parseRecord(recoveryRecord.array(), recoveryPage.records)
+  const sleeps = parseRecord(sleepRecord.array(), sleepPage.records)
+  const workouts = parseRecord(workoutRecord.array(), workoutPage.records)
   const offset = (cycles[0] ?? workouts[0])?.timezone_offset ?? 'Z'
   const today = local(new Date().toISOString(), offset).slice(0, 10)
   const recoveryByCycle = new Map(recoveries.map((r) => [r.cycle_id, r]))
@@ -155,26 +124,79 @@ export async function weekly(api: Whoop, days: number) {
   const rows = cycles.map((cycle) => {
     const recovery = recoveryByCycle.get(cycle.id)
     const { sleep, nap_h } = sleepOf(cycle, recovery, sleeps)
-    const asleep = sleep && asleepMs(sleep)
-    return {
-      date: cycleDate(cycle, sleep),
-      in_progress: !cycle.end,
-      recovery_pct: recovery?.score?.recovery_score ?? null,
-      hrv_ms: recovery?.score?.hrv_rmssd_milli ?? null,
-      rhr_bpm: recovery?.score?.resting_heart_rate ?? null,
-      sleep_h: asleep === null ? null : asleep / HOUR,
-      sleep_efficiency_pct: sleep?.score?.sleep_efficiency_percentage ?? null,
-      sleep_performance_pct: sleep?.score?.sleep_performance_percentage ?? null,
-      nap_h,
-      strain: cycle.score?.strain ?? null,
-      workouts: 0,
-      workout_minutes: 0,
-    }
+    return trendRow(cycleDate(cycle, sleep), !cycle.end, cycle, recovery, sleep, nap_h)
   })
 
   // A cycle that began this evening already belongs to tomorrow.
   const end = [today, ...rows.map((r) => r.date)].sort().at(-1) ?? today
   const start = new Date(Date.parse(end) - (days - 1) * DAY).toISOString().slice(0, 10)
+  const { totals, completedDates } = addWorkouts(rows, workouts, start, end, today)
+  const rowsInWindow = rows.filter((r) => r.date >= start).sort((a, b) => a.date.localeCompare(b.date))
+  // Strain and workouts still accumulate during an open day, which would drag the averages down.
+  const complete = rowsInWindow.filter((r) => !r.in_progress)
+  return {
+    period: {
+      start,
+      end,
+      days,
+      days_with_data: new Set(rowsInWindow.map((r) => r.date)).size,
+      timezone_offset: offset,
+    },
+    stats: {
+      recovery_pct: stats(rowsInWindow.map((r) => r.recovery_pct)),
+      hrv_ms: stats(rowsInWindow.map((r) => r.hrv_ms)),
+      rhr_bpm: stats(rowsInWindow.map((r) => r.rhr_bpm)),
+      sleep_h: stats(
+        rowsInWindow.map((r) => r.sleep_h),
+        2,
+      ),
+      sleep_efficiency_pct: stats(rowsInWindow.map((r) => r.sleep_efficiency_pct)),
+      sleep_performance_pct: stats(rowsInWindow.map((r) => r.sleep_performance_pct)),
+      strain: stats(complete.map((r) => r.strain)),
+      workout_minutes_per_day: stats(completedDates.map((r) => r.workout_minutes)),
+    },
+    workout_totals: { ...totals, kilojoules: Math.round(totals.kilojoules) },
+    daily: rowsInWindow.map((r) => ({
+      ...r,
+      recovery_pct: round(r.recovery_pct),
+      hrv_ms: round(r.hrv_ms),
+      rhr_bpm: round(r.rhr_bpm),
+      sleep_h: round(r.sleep_h, 2),
+      sleep_efficiency_pct: round(r.sleep_efficiency_pct),
+      sleep_performance_pct: round(r.sleep_performance_pct),
+      strain: round(r.strain),
+    })),
+  }
+}
+
+function trendRow(
+  date: string,
+  inProgress: boolean,
+  cycle?: Cycle,
+  recovery?: Recovery,
+  sleep?: Sleep | null,
+  nap_h = 0,
+) {
+  const asleep = sleep ? asleepMs(sleep) : null
+  return {
+    date,
+    in_progress: inProgress,
+    recovery_pct: recovery?.score?.recovery_score ?? null,
+    hrv_ms: recovery?.score?.hrv_rmssd_milli ?? null,
+    rhr_bpm: recovery?.score?.resting_heart_rate ?? null,
+    sleep_h: asleep === null ? null : asleep / HOUR,
+    sleep_efficiency_pct: sleep?.score?.sleep_efficiency_percentage ?? null,
+    sleep_performance_pct: sleep?.score?.sleep_performance_percentage ?? null,
+    nap_h,
+    strain: cycle?.score?.strain ?? null,
+    workouts: 0,
+    workout_minutes: 0,
+  }
+}
+
+type TrendRow = ReturnType<typeof trendRow>
+
+function addWorkouts(rows: TrendRow[], workouts: Workout[], start: string, end: string, today: string) {
   // WHOOP may report two wake cycles on one date. Assign training once per date.
   const byDate = new Map(rows.map((row) => [row.date, row]))
   const openDates = new Set(rows.filter((row) => row.in_progress).map((row) => row.date))
@@ -184,20 +206,7 @@ export async function weekly(api: Whoop, days: number) {
     if (date < start || date > end) continue
     let row = byDate.get(date)
     if (!row) {
-      row = {
-        date,
-        in_progress: date >= today,
-        recovery_pct: null,
-        hrv_ms: null,
-        rhr_bpm: null,
-        sleep_h: null,
-        sleep_efficiency_pct: null,
-        sleep_performance_pct: null,
-        nap_h: 0,
-        strain: null,
-        workouts: 0,
-        workout_minutes: 0,
-      }
+      row = trendRow(date, date >= today)
       byDate.set(date, row)
       rows.push(row)
     }
@@ -209,45 +218,10 @@ export async function weekly(api: Whoop, days: number) {
     totals.kilojoules += workout.score?.kilojoule ?? 0
   }
 
-  const daily = rows.filter((r) => r.date >= start).sort((a, b) => a.date.localeCompare(b.date))
-  // Strain and workouts still accumulate during an open day, which would drag the averages down.
-  const complete = daily.filter((r) => !r.in_progress)
   const completedDates = [...byDate.values()].filter(
     (row) => row.date >= start && !row.in_progress && !openDates.has(row.date),
   )
-  return {
-    period: {
-      start,
-      end,
-      days,
-      days_with_data: new Set(daily.map((r) => r.date)).size,
-      timezone_offset: offset,
-    },
-    stats: {
-      recovery_pct: stats(daily.map((r) => r.recovery_pct)),
-      hrv_ms: stats(daily.map((r) => r.hrv_ms)),
-      rhr_bpm: stats(daily.map((r) => r.rhr_bpm)),
-      sleep_h: stats(
-        daily.map((r) => r.sleep_h),
-        2,
-      ),
-      sleep_efficiency_pct: stats(daily.map((r) => r.sleep_efficiency_pct)),
-      sleep_performance_pct: stats(daily.map((r) => r.sleep_performance_pct)),
-      strain: stats(complete.map((r) => r.strain)),
-      workout_minutes_per_day: stats(completedDates.map((r) => r.workout_minutes)),
-    },
-    workout_totals: { ...totals, kilojoules: Math.round(totals.kilojoules) },
-    daily: daily.map((r) => ({
-      ...r,
-      recovery_pct: round(r.recovery_pct),
-      hrv_ms: round(r.hrv_ms),
-      rhr_bpm: round(r.rhr_bpm),
-      sleep_h: round(r.sleep_h, 2),
-      sleep_efficiency_pct: round(r.sleep_efficiency_pct),
-      sleep_performance_pct: round(r.sleep_performance_pct),
-      strain: round(r.strain),
-    })),
-  }
+  return { totals, completedDates }
 }
 
 /** Primary sleep is the one the recovery was scored from, else the latest non-nap. */
