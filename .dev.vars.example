@@ -1,0 +1,8 @@
+# Copy to .dev.vars for `npm run dev`. .dev.vars is git-ignored; never commit it.
+
+# Bearer token that MCP clients must send. Generate with: openssl rand -hex 32
+MCP_AUTH_TOKEN="replace-with-a-long-random-token"
+
+# From your app at https://developer-dashboard.whoop.com
+WHOOP_CLIENT_ID="replace-with-whoop-client-id"
+WHOOP_CLIENT_SECRET="replace-with-whoop-client-secret"

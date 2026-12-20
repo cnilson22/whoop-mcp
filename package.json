@@ -1,0 +1,31 @@
+{
+	"name": "whoop-mcp",
+	"version": "1.0.0",
+	"description": "Remote Streamable HTTP MCP server for the WHOOP v2 API on Cloudflare Workers",
+	"private": true,
+	"type": "module",
+	"engines": {
+		"node": ">=22"
+	},
+	"scripts": {
+		"dev": "wrangler dev",
+		"deploy": "wrangler deploy",
+		"typecheck": "tsc --noEmit",
+		"lint": "biome check .",
+		"format": "biome check --write .",
+		"test": "vitest run",
+		"check": "npm run typecheck && npm run lint && npm run test"
+	},
+	"dependencies": {
+		"@modelcontextprotocol/sdk": "^1.32.3",
+		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.11",
+		"@cloudflare/vitest-plugin": "^1.13.0",
+		"@cloudflare/workers-types": "^5.20261217.1",
+		"typescript": "^7.1.2",
+		"vitest": "^5.1.2",
+		"wrangler": "^4.176.0"
+	}
+}

@@ -1,0 +1,16 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "whoop-mcp",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-08-01",
+	"observability": { "enabled": true },
+	"kv_namespaces": [
+		{
+			"binding": "WHOOP_KV",
+			// Replace with the id printed by: npx wrangler kv namespace create WHOOP_KV
+			"id": "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+		}
+	]
+	// Secrets are never stored here. Set each one with `npx wrangler secret put <NAME>`:
+	//   MCP_AUTH_TOKEN, WHOOP_CLIENT_ID, WHOOP_CLIENT_SECRET
+}
