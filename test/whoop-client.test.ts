@@ -61,7 +61,10 @@ describe("endpoints", () => {
   it("rejects malformed IDs without calling WHOOP", async () => {
     await expect(client.getSleepById("12345")).rejects.toBeInstanceOf(WhoopValidationError);
     await expect(client.getWorkoutById("../../user/profile/basic")).rejects.toBeInstanceOf(WhoopValidationError);
-    await expect(client.getCycleById(1.5)).rejects.toBeInstanceOf(WhoopValidationError);
+    for (const id of [0, 1.5, -1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, Number.MIN_SAFE_INTEGER - 1]) {
+      await expect(client.getCycleById(id), String(id)).rejects.toBeInstanceOf(WhoopValidationError);
+      await expect(client.getCycleRecovery(id), String(id)).rejects.toBeInstanceOf(WhoopValidationError);
+    }
     expect(whoop.calls).toHaveLength(0);
   });
 });

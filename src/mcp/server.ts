@@ -24,7 +24,11 @@ const collectionShape = {
 };
 const collectionSchema = z.strictObject(collectionShape);
 const noInput = z.strictObject({});
-const cycleId = z.number().int().positive().describe("Numeric WHOOP cycle ID, from get_cycles.");
+const cycleId = z
+  .number()
+  .int()
+  .refine((id) => id !== 0, "must be a non-zero integer")
+  .describe("Numeric WHOOP cycle ID, from get_cycles. A non-zero integer; may be negative.");
 
 async function respond(load: () => Promise<object>): Promise<CallToolResult> {
   try {
@@ -99,7 +103,7 @@ export function createWhoopMcpServer(client: WhoopClient): McpServer {
       description:
         "List recoveries (score, HRV, resting heart rate, SpO2, skin temperature), newest first. Pass only cycle_id to get the recovery for one cycle.",
       inputSchema: z.strictObject({
-        cycle_id: cycleId.optional().describe("Return only this cycle's recovery. Do not combine with other parameters."),
+        cycle_id: cycleId.optional().describe("Return only this cycle's recovery. A non-zero integer; may be negative. Do not combine with other parameters."),
         ...collectionShape
       }),
       annotations

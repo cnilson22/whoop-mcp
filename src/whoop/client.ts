@@ -261,8 +261,9 @@ function isExpiring(tokens: StoredTokens): boolean {
   return tokens.expires_at <= Date.now() + REFRESH_MARGIN_MS;
 }
 
+/** WHOOP v2 cycle IDs are signed; real ones are often negative. */
 function cycleIdSegment(id: number): string {
-  if (!Number.isSafeInteger(id) || id < 1) throw new WhoopValidationError("'cycle_id' must be a positive integer.");
+  if (!Number.isSafeInteger(id) || id === 0) throw new WhoopValidationError("'cycle_id' must be a non-zero integer.");
   return String(id);
 }
 
