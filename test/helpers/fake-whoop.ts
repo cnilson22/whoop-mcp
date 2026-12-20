@@ -85,7 +85,7 @@ export class FakeWhoop {
     if (path === "/activity/sleep") return this.page(url, this.sleeps, (sleep) => sleep);
     if (path === "/activity/workout") return this.page(url, this.workouts, (workout) => workout);
 
-    const recovery = /^\/cycle\/(\d+)\/recovery$/.exec(path);
+    const recovery = /^\/cycle\/(-?\d+)\/recovery$/.exec(path);
     if (recovery) return one(this.recoveries.find((r) => r.cycle_id === Number(recovery[1])));
     if (path.startsWith("/cycle/")) return one(this.cycles.find((c) => c.id === Number(id)));
     if (path.startsWith("/activity/sleep/")) return one(this.sleeps.find((s) => s.id === id));

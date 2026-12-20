@@ -186,6 +186,22 @@ describe("MCP over Streamable HTTP", () => {
     expect(both.content[0]!.text).toContain("invalid_request");
   });
 
+  it.each([-2132150721, -2134674130])("accepts negative cycle ID %i in every tool that uses one", async (id) => {
+    whoop.cycles[0]!.id = id;
+    whoop.recoveries[0]!.cycle_id = id;
+    whoop.sleeps[0]!.cycle_id = id;
+    expect((await callTool("get_cycle_by_id", { cycle_id: id })).structuredContent).toMatchObject({ id });
+    expect((await callTool("get_recovery", { cycle_id: id })).structuredContent).toMatchObject({ cycle_id: id });
+    expect((await callTool("get_daily_readiness")).structuredContent).toMatchObject({ cycle: { id }, recovery: { score: 50 } });
+  });
+
+  it.each([0, 1.5, -1.5, "abc", "", "-2132150721", null, 2 ** 53, -(2 ** 53)])("rejects cycle ID %j without calling WHOOP", async (id) => {
+    for (const name of ["get_cycle_by_id", "get_recovery"]) {
+      expect((await callTool(name, { cycle_id: id })).isError, name).toBe(true);
+    }
+    expect(whoop.apiCalls).toHaveLength(0);
+  });
+
   it("rejects unauthenticated calls before MCP", async () => {
     const response = await post({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { Authorization: "Bearer nope" });
     expect(response.status).toBe(401);

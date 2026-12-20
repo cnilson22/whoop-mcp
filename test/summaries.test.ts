@@ -59,6 +59,16 @@ describe("buildDailyReadiness", () => {
     });
   });
 
+  it("accepts the negative cycle IDs WHOOP returns", async () => {
+    const id = -2132150721;
+    whoop.cycles[0]!.id = id;
+    whoop.recoveries[0]!.cycle_id = id;
+    whoop.sleeps[0]!.cycle_id = id;
+    const result = await buildDailyReadiness(client);
+    expect(result).toMatchObject({ cycle: { id }, recovery: { score: 50 }, sleep: { asleep_min: 450 } });
+    expect(whoop.apiCalls.map((call) => call.url.pathname)).toContain(`/developer/v2/cycle/${id}/recovery`);
+  });
+
   it.each([
     [67, "green"],
     [66, "yellow"],
