@@ -42,7 +42,10 @@ export interface CollectionResult<T> {
   count: number;
   pages_fetched: number;
   next_token: string | null;
-  /** True when `fetch_all` hit its page cap with more data left; resume from `next_token`. */
+  /**
+   * True when `fetch_all` hit its page cap with more data left; resume from `next_token`.
+   * Also true, with a null `next_token`, when WHOOP repeated a token and paging cannot continue.
+   */
   truncated: boolean;
 }
 
@@ -137,7 +140,9 @@ export class WhoopClient {
 
     const schema = paginatedSchema(recordSchema);
     const records: z.infer<T>[] = [];
+    const seenTokens = new Set<string>(params.next_token ? [params.next_token] : []);
     let nextToken: string | null = null;
+    let repeated = false;
     let pages = 0;
     do {
       if (nextToken) query.set("nextToken", nextToken);
@@ -146,6 +151,13 @@ export class WhoopClient {
       records.push(...page.records);
       nextToken = page.next_token || null;
       pages++;
+      if (nextToken && seenTokens.has(nextToken)) {
+        // Returning the token would send the caller around the same loop.
+        nextToken = null;
+        repeated = true;
+        break;
+      }
+      if (nextToken) seenTokens.add(nextToken);
     } while (nextToken && pages < maxPages);
 
     return {
@@ -153,7 +165,7 @@ export class WhoopClient {
       count: records.length,
       pages_fetched: pages,
       next_token: nextToken,
-      truncated: Boolean(params.fetch_all && nextToken)
+      truncated: repeated || Boolean(params.fetch_all && nextToken)
     };
   }
 

@@ -118,6 +118,32 @@ describe("pagination", () => {
     expect(result).toMatchObject({ count: 50, pages_fetched: 2, next_token: "page-50", truncated: true });
     await expect(client.getSleep({ fetch_all: true, max_pages: 21 })).rejects.toBeInstanceOf(WhoopValidationError);
   });
+
+  it("stops when WHOOP repeats a next_token, keeping the records it has", async () => {
+    const page = (records: unknown[], next_token: string) => Response.json({ records, next_token });
+    const [first, second, third] = whoop.cycles;
+    whoop.override = ({ url }) => {
+      const token = url.searchParams.get("nextToken");
+      if (token === "a") return page([second], "b");
+      if (token === "b") return page([third], "a");
+      return page([first], "a");
+    };
+
+    const looped = await client.getCycles({ fetch_all: true });
+    expect(looped).toEqual({
+      records: [first, second, third],
+      count: 3,
+      pages_fetched: 3,
+      next_token: null,
+      truncated: true
+    });
+    expect(whoop.apiCalls).toHaveLength(3);
+
+    // The caller's own starting token counts as seen.
+    const resumed = await client.getCycles({ fetch_all: true, next_token: "a" });
+    expect(resumed).toMatchObject({ records: [second, third], next_token: null, truncated: true });
+    expect(whoop.apiCalls).toHaveLength(5);
+  });
 });
 
 describe("errors", () => {
